@@ -1,0 +1,365 @@
+//Project Folder Structure
+YourProjectName/  
+│
+├── App_Start/  
+│   ├── BundleConfig.cs  
+│   ├── FilterConfig.cs  
+│   ├── RouteConfig.cs  
+│   └── WebApiConfig.cs   (if using Web API also)  
+│
+├── Controllers/  
+│   ├── HomeController.cs  
+│   └── MediaController.cs      <-- Your Media logic controller  
+│
+├── Models/  
+│   ├── Media.cs                <-- Entity class  
+│   ├── MediaViewModel.cs       <-- For passing multiple models to view if needed  
+│   └── Repository/  
+│       ├── IMediaRepository.cs <-- Interface for Media repository  
+│       └── MediaRepository.cs  <-- Implementation using Dapper + Stored Proc  
+│
+├── Views/  
+│   ├── Home/  
+│   │   └── Index.cshtml  
+│   ├── Media/  
+│   │   ├── Index.cshtml        <-- Show media list  
+│   │   ├── Create.cshtml       <-- Insert media form  
+│   │   └── Edit.cshtml         <-- Edit media form  
+│   └── Shared/  
+│       ├── _Layout.cshtml  
+│       └── _ViewStart.cshtml  
+│
+├── Scripts/                    <-- jQuery, custom JS  
+├── Content/                    <-- CSS, Images, Bootstrap  
+│
+├── DAL/  
+│   └── DbHelper.cs             <-- Dapper DB connection helper  
+│
+├── Global.asax  
+├── Web.config  
+└── packages.config  
+
+
+//Model/Employee.cs
+public class Employee
+{
+    public string EmployeeID { get; set; }
+    public string EmployeeName { get; set; }
+    public DateTime DOB { get; set; }
+    public double Salary { get; set; }
+    public string DeptID { get; set; }
+    public string Job { get; set; }
+    public string Manager { get; set; }
+}
+
+
+//Model/EmployeeRepository.cs
+using System.Collections.Generic;
+using System.Configuration;
+using System.Data;
+using System.Data.SqlClient;
+using Dapper;
+using YourApp.Models;
+
+public class EmployeeRepository
+{
+    private readonly string _connectionString;
+
+    public EmployeeRepository()
+    {
+        _connectionString = ConfigurationManager.ConnectionStrings["DefaultConnection"].ConnectionString;
+    }
+
+    public void Insert(Employee emp)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            db.Execute("sp_InsertEmployee", new
+            {
+                emp.EmployeeName,
+                emp.DOB,
+                emp.Salary,
+                emp.DeptID,
+                emp.Job,
+                emp.Manager
+            }, commandType: CommandType.StoredProcedure);
+        }
+    }
+
+    public Employee GetById(string id)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            return db.QueryFirstOrDefault<Employee>(
+                "sp_GetEmployeeById",
+                new { EmployeeID = id },
+                commandType: CommandType.StoredProcedure
+            );
+        }
+    }
+
+    public void Update(Employee emp)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            db.Execute("sp_UpdateEmployee", new
+            {
+                emp.EmployeeID,
+                emp.EmployeeName,
+                emp.DOB,
+                emp.Salary,
+                emp.DeptID,
+                emp.Job,
+                emp.Manager
+            }, commandType: CommandType.StoredProcedure);
+        }
+    }
+
+    public void Delete(string id)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            db.Execute("sp_DeleteEmployee",
+                new { EmployeeID = id },
+                commandType: CommandType.StoredProcedure);
+        }
+    }
+}
+
+//Dynamic parameter 
+using System.Data;
+using System.Data.SqlClient;
+using Dapper;
+
+public class EmployeeRepository
+{
+    private readonly string _connectionString;
+
+    public EmployeeRepository(string connectionString)
+    {
+        _connectionString = connectionString;
+    }
+
+    public void Insert(Employee emp)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@EmployeeName", emp.EmployeeName);
+            parameters.Add("@DOB", emp.DOB);
+            parameters.Add("@Salary", emp.Salary);
+            parameters.Add("@DeptID", emp.DeptID);
+            parameters.Add("@Job", emp.Job);
+            parameters.Add("@Manager", emp.Manager);
+
+            db.Execute("sp_InsertEmployee", parameters, commandType: CommandType.StoredProcedure);
+        }
+    }
+
+    public Employee GetById(string id)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@EmployeeID", id);
+
+            return db.QueryFirstOrDefault<Employee>(
+                "sp_GetEmployeeById",
+                parameters,
+                commandType: CommandType.StoredProcedure
+            );
+        }
+    }
+
+    public void Update(Employee emp)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@EmployeeID", emp.EmployeeID);
+            parameters.Add("@EmployeeName", emp.EmployeeName);
+            parameters.Add("@DOB", emp.DOB);
+            parameters.Add("@Salary", emp.Salary);
+            parameters.Add("@DeptID", emp.DeptID);
+            parameters.Add("@Job", emp.Job);
+            parameters.Add("@Manager", emp.Manager);
+
+            db.Execute("sp_UpdateEmployee", parameters, commandType: CommandType.StoredProcedure);
+        }
+    }
+
+    public void Delete(string id)
+    {
+        using (var db = new SqlConnection(_connectionString))
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("@EmployeeID", id);
+
+            db.Execute("sp_DeleteEmployee", parameters, commandType: CommandType.StoredProcedure);
+        }
+    }
+}
+
+//Multi Query 
+using (var db = new SqlConnection(_connectionString))
+{
+    var parameters = new DynamicParameters();
+    parameters.Add("@EmployeeID", id);
+
+    using (var multi = db.QueryMultiple(
+        "sp_GetEmployeeDetailsAndProjects", 
+        parameters, 
+        commandType: CommandType.StoredProcedure))
+    {
+        // First result set → Employee
+        var employee = multi.ReadFirstOrDefault<Employee>();
+
+        // Second result set → Employee's projects
+        var projects = multi.Read<Project>().ToList();
+
+        // Third result set (if exists) → Employee's skills
+        var skills = multi.Read<Skill>().ToList();
+
+        return new EmployeeDetailsDto
+        {
+            Employee = employee,
+            Projects = projects,
+            Skills = skills
+        };
+    }
+}
+
+
+//Controller/EmployeeController.cs
+
+using System.Web.Mvc;
+using YourApp.Models;
+
+public class EmployeeController : Controller
+{
+    private readonly EmployeeRepository repo = new EmployeeRepository();
+
+    public ActionResult Index()
+    {
+        return View();
+    }
+
+    [HttpPost]
+    public ActionResult Insert(Employee emp)
+    {
+        repo.Insert(emp);
+        ViewBag.Message = "Employee inserted successfully!";
+        return View("Index");
+    }
+
+    [HttpPost]
+    public ActionResult ViewEmployee(string EmployeeID)
+    {
+        var emp = repo.GetById(EmployeeID);
+        if (emp == null)
+        {
+            ViewBag.Message = "Not a valid EmployeeID!";
+            return View("Index");
+        }
+        return View("Details", emp);
+    }
+
+    [HttpPost]
+    public ActionResult Update(Employee emp)
+    {
+        repo.Update(emp);
+        ViewBag.Message = "Employee updated successfully!";
+        return View("Index");
+    }
+
+    [HttpPost]
+    public ActionResult Delete(string EmployeeID)
+    {
+        var emp = repo.GetById(EmployeeID);
+        if (emp == null)
+        {
+            ViewBag.Message = "Not a valid EmployeeID!";
+            return View("Index");
+        }
+        repo.Delete(EmployeeID);
+        ViewBag.Message = "Employee deleted successfully!";
+        return View("Index");
+    }
+}
+
+
+//View/Employee/Index.cshtml
+
+@{
+    ViewBag.Title = "Employee Information";
+}
+<h2>Employee Information</h2>
+
+@using (Html.BeginForm("Insert", "Employee", FormMethod.Post))
+{
+    <h3>Insert Employee</h3>
+    <label>Name:</label> @Html.TextBox("EmployeeName") <br />
+    <label>DOB:</label> @Html.TextBox("DOB", "", new { type="date" }) <br />
+    <label>Salary:</label> @Html.TextBox("Salary") <br />
+    <label>DeptID:</label> @Html.TextBox("DeptID") <br />
+    <label>Job:</label> @Html.TextBox("Job") <br />
+    <label>Manager:</label> @Html.TextBox("Manager") <br />
+    <input type="submit" value="Insert" />
+}
+
+<hr />
+
+@using (Html.BeginForm("ViewEmployee", "Employee", FormMethod.Post))
+{
+    <h3>View Employee</h3>
+    <label>Employee ID:</label> @Html.TextBox("EmployeeID") <br />
+    <input type="submit" value="View" />
+}
+
+<hr />
+
+@using (Html.BeginForm("Update", "Employee", FormMethod.Post))
+{
+    <h3>Update Employee</h3>
+    <label>ID:</label> @Html.TextBox("EmployeeID") <br />
+    <label>Name:</label> @Html.TextBox("EmployeeName") <br />
+    <label>DOB:</label> @Html.TextBox("DOB", "", new { type="date" }) <br />
+    <label>Salary:</label> @Html.TextBox("Salary") <br />
+    <label>DeptID:</label> @Html.TextBox("DeptID") <br />
+    <label>Job:</label> @Html.TextBox("Job") <br />
+    <label>Manager:</label> @Html.TextBox("Manager") <br />
+    <input type="submit" value="Update" />
+}
+
+<hr />
+
+@using (Html.BeginForm("Delete", "Employee", FormMethod.Post))
+{
+    <h3>Delete Employee</h3>
+    <label>ID:</label> @Html.TextBox("EmployeeID") <br />
+    <input type="submit" value="Delete" />
+}
+
+<hr />
+@if (ViewBag.Message != null)
+{
+    <p style="color:red">@ViewBag.Message</p>
+}
+
+
+//View/Employee/Details.cshtml
+
+@model YourApp.Models.Employee
+
+<h2>Employee Details</h2>
+<p>ID: @Model.EmployeeID</p>
+<p>Name: @Model.EmployeeName</p>
+<p>DOB: @Model.DOB.ToShortDateString()</p>
+<p>Salary: @Model.Salary</p>
+<p>Dept: @Model.DeptID</p>
+<p>Job: @Model.Job</p>
+<p>Manager: @Model.Manager</p>
+
+
+
+
